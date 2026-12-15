@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Everyday curiosity</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf8f2;color:#20372f;font:17px/1.5 "DM Sans",system-ui,sans-serif}main,header{max-width:1080px;margin:auto;padding:24px}header{border-bottom:1px solid #c9cdbd;display:flex;align-items:center;justify-content:space-between}a{color:inherit}header a{text-decoration:none;font-weight:750}h1,h2{font-family:"Instrument Serif",Georgia,serif;font-weight:500;line-height:1.08}h1{font-size:clamp(42px,7vw,78px);letter-spacing:-.045em;margin:48px 0 32px}button,select,input{font:inherit;border:1px solid #b7bcae;border-radius:9px;padding:10px 14px;background:#fffef9;color:inherit}button,select{cursor:pointer}.controls{display:flex;flex-wrap:wrap;gap:10px}input{flex:1;min-width:180px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:14px;margin:22px 0}.card{border-radius:15px;padding:22px;text-decoration:none;display:flex;flex-direction:column;align-items:flex-start;min-height:176px;background:#e3ebde}.card:nth-child(3n+2){background:#f3e3cf}.card:nth-child(3n){background:#e3e7ef}.card:hover{box-shadow:inset 0 0 0 2px #718776}.card small{font-weight:700}.card h2{margin:16px 0 24px;font-size:27px}.card span{margin-top:auto;font-size:14px}article{max-width:760px;margin:44px auto}article h1{margin:14px 0 30px}article p{white-space:pre-line;font-size:20px;line-height:1.65}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #306eaa;outline-offset:3px}[hidden]{display:none!important}
+</style></head><body><header><a href="#">Everyday curiosity</a><button id="random">Surprise me ↗</button></header><main>
+<section id="home"><h1>Things I wonder about.</h1><div class="controls"><input id="search" type="search" aria-label="Search questions" placeholder="Search questions…"><select id="filter" aria-label="Filter by answer status"><option>All questions</option><option>Answered</option><option>Still exploring</option></select></div><p id="count" aria-live="polite"></p><div class="grid" id="cards"></div></section>
+<article id="detail" hidden><a href="#">← All questions</a><p id="topic"></p><h1 id="title" tabindex="-1"></h1><p id="answer"></p><button id="share">Copy link</button><p id="notice" role="status"></p></article></main>
+<script src="questions.js"></script><script>
+const el=id=>document.getElementById(id);
+function statusOf(q){return q.answer.trim()?'Answered':'Still exploring'}
+function drawCards(){
+ const term=el('search').value.trim().toLowerCase();
+ const visible=questions.filter(q=>(q.question+' '+q.topic).toLowerCase().includes(term)&&(el('filter').selectedIndex===0||el('filter').value===statusOf(q)));
+ el('count').textContent=visible.length?visible.length+' of '+questions.length+' questions':'No matches. Try another word or filter.';
+ el('cards').replaceChildren(...visible.map(q=>{
+  const link=document.createElement('a');link.className='card';link.href='#q/'+q.id;
+  for(const [tag,value] of [['small',q.topic],['h2',q.question],['span',statusOf(q)+' →']]){
+   const node=document.createElement(tag);node.textContent=value;link.append(node);
+  }return link;
+ }));
+}
+function route(){
+ const key=location.hash.slice(1);
+ const q=questions.find(entry=>'q/'+entry.id===key);
+ el('home').hidden=!!key;el('detail').hidden=!key;el('notice').textContent='';
+ if(key){
+  el('topic').textContent=q?q.topic:'';el('title').textContent=q?q.question:'Question not found';
+  el('answer').textContent=q?(q.answer||'Still exploring.'):'';el('share').hidden=!q;
+  document.title=el('title').textContent+' · Everyday curiosity';el('title').focus();
+ }else{document.title='Everyday curiosity';drawCards()}
+ window.scrollTo(0,0);
+}
+el('random').onclick=()=>{const choices=questions.filter(q=>'#q/'+q.id!==location.hash);location.hash='q/'+choices[Math.floor(Math.random()*choices.length)].id};
+el('share').onclick=async()=>{if(location.protocol==='file:'){el('notice').textContent='Publish the site on GitHub Pages to share this question.';return}
+ try{await navigator.clipboard.writeText(location.href);el('notice').textContent='Link copied.'}catch{el('notice').textContent='Copy the address from your browser to share this question.'}};
+el('search').oninput=drawCards;el('filter').onchange=drawCards;window.addEventListener('hashchange',route);route();
+</script></body></html>
