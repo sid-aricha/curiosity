@@ -3,7 +3,7 @@ const questions = [
     "id": "upi",
     "topic": "Tech",
     "question": "How does UPI work when I scan a QR code and pay?",
-    "answer": ""
+    "answer": "abracadabra"
   },
   {
     "id": "remote",
