@@ -9,7 +9,7 @@ const questions = [
     "id": "remote",
     "topic": "Tech",
     "question": "How does a remote tell my TV what to do?",
-    "answer": ""
+    "answer": "interest ing"
   },
   {
     "id": "webb",
