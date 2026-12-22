@@ -483,10 +483,8 @@ const questions = [
     window.addEventListener("hashchange", showPhotos);
     const arrow = `select { appearance: none; -webkit-appearance: none; padding-right: 44px; background: #fffef9 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%2320372f' stroke-width='2'%3E%3Cpath d='M1 1l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 16px center; }`;
     const style = document.createElement("style");
-    style.textContent = arrow + " .add { background: #20372f; border-color: #20372f; color: #fff; font-weight: 600; } #edit { margin-right: 10px; }";
+    style.textContent = arrow + " .add { background: #20372f; border-color: #20372f; color: #fff; font-weight: 600; } #edit { margin-right: 10px; } @media (max-width: 600px) { main, header { padding: 18px; } h1 { margin: 24px 0 20px; } .controls input { flex-basis: 100%; } .controls select, .controls .add { flex: 1; min-width: 0; } article { margin: 16px auto; } }";
     document.head.appendChild(style);
-    // Editing buttons show only with ?edit, or in a browser that has connected before.
-    if (!new URLSearchParams(location.search).has("edit") && !token) return;
 
     const host = document.createElement("div");
     document.body.appendChild(host);
@@ -509,6 +507,15 @@ const questions = [
   img { display: block; max-width: 100%; max-height: 220px; margin-bottom: 4px; }
   p { margin: 10px 0 0; min-height: 1.5em; }
   ${arrow}
+  @media (max-width: 600px) {
+    dialog { width: 100vw; height: 100dvh; max-height: 100dvh; padding: 0 16px env(safe-area-inset-bottom); }
+    input, textarea, select { font-size: 16px; }
+    button { min-height: 44px; }
+    h2 { font-size: 28px; margin-top: 18px; }
+    #answer { min-height: 180px; }
+    img { max-width: 100%; }
+    figure { max-width: 100%; }
+  }
 </style>
 <dialog><fieldset id="all">
   <label>GitHub token (stays in this browser)<input id="token" type="password" autocomplete="off"></label>
