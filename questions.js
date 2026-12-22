@@ -3,7 +3,11 @@ const questions = [
     "id": "upi",
     "topic": "Tech",
     "question": "How does UPI work when I scan a QR code and pay?",
-    "answer": "abracadabra"
+    "answer": "check check check\n[photo:pmxyjdqzy2226]\n\n[photo:pmxyje7acb163]",
+    "photos": {
+      "pmxyjdqzy2226": "images/pmxyjdqzy2226.jpg",
+      "pmxyje7acb163": "images/pmxyje7acb163.jpg"
+    }
   },
   {
     "id": "remote",
