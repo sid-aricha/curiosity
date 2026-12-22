@@ -414,3 +414,304 @@ const questions = [
     "answer": ""
   }
 ];
+
+
+// ---- Question editor: open your page with ?edit at the end of the address ----
+(function () {
+  const API = "https://api.github.com/repos/sid-aricha/curiosity/";
+  const MARK = "// ---- Question editor";
+  const TOKEN = "curiosityToken", DRAFTS = "questionEdits";
+  const local = {}; // photos saved this visit, shown before GitHub Pages catches up
+
+  function fill(box, text, photos) {
+    box.replaceChildren(...text.split(/\[photo:(\w+)\]/).map((part, i) => {
+      if (i % 2 === 0) return document.createTextNode(part);
+      if (!photos[part]) return document.createTextNode("");
+      const img = document.createElement("img");
+      img.src = local[photos[part]] || photos[part];
+      img.alt = "Photo in the answer";
+      img.style.cssText = "display:block;max-width:100%;height:auto;border-radius:10px;margin:8px 0";
+      return img;
+    }));
+  }
+  function showPhotos() {
+    const q = questions.find((x) => "#q/" + x.id === location.hash);
+    if (q && q.photos) fill(document.getElementById("answer"), q.answer, q.photos);
+  }
+
+  function read(key) { try { return localStorage.getItem(key) || ""; } catch (e) { return ""; } }
+  function write(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
+  let token = read(TOKEN);
+
+  async function gh(path, method = "GET", body) {
+    const res = await fetch(API + path, {
+      method, cache: "no-store",
+      headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json" },
+      body: body && JSON.stringify(body)
+    });
+    if (res.ok) return res.json();
+    const error = new Error(
+      res.status === 401 ? "GitHub rejected the token. Paste a new one." :
+      res.status === 403 || (res.status === 404 && method !== "GET") ? "The token can't write to this repo. Check Contents: Read and write." :
+      "GitHub error " + res.status + ". Try again.");
+    error.status = res.status;
+    throw error;
+  }
+  const toBase64 = (text) => {
+    let s = "";
+    for (const b of new TextEncoder().encode(text)) s += String.fromCharCode(b);
+    return btoa(s);
+  };
+  const fromBase64 = (b64) =>
+    new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, "")), (c) => c.charCodeAt(0)));
+
+  // Always read the newest questions.js from GitHub, not the cached page copy.
+  async function latest() {
+    const { sha } = await gh("contents/questions.js");
+    const text = fromBase64((await gh("git/blobs/" + sha)).content);
+    const head = text.split(MARK)[0];
+    const list = JSON.parse(head.slice(head.indexOf("["), head.lastIndexOf("]") + 1));
+    return { sha, list, code: text.slice(text.indexOf(MARK)) };
+  }
+
+  function start() {
+    showPhotos();
+    window.addEventListener("hashchange", showPhotos);
+    if (!new URLSearchParams(location.search).has("edit")) return;
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `
+<style>
+  * { box-sizing: border-box; font: 15px/1.5 system-ui, sans-serif; }
+  button, select, input, textarea { border: 1px solid #8a94a6; border-radius: 6px; padding: 8px 10px; background: #fff; color: #172033; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .5; }
+  .main { background: #1f4fd1; border-color: #1f4fd1; color: #fff; }
+  #open { position: fixed; right: 16px; bottom: 16px; z-index: 99999; }
+  dialog { width: min(600px, 94vw); max-height: 92vh; border: 0; border-radius: 10px; padding: 18px; background: #fff; color: #172033; }
+  dialog::backdrop { background: rgba(10,15,30,.55); }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  label { display: block; margin-top: 10px; }
+  label > * { display: block; width: 100%; margin-top: 4px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  figure { margin: 10px 0; }
+  img { display: block; max-width: 100%; max-height: 220px; margin-bottom: 4px; }
+  p { margin: 10px 0 0; min-height: 1.5em; }
+</style>
+<button id="open" class="main">Edit questions</button>
+<dialog><fieldset id="all">
+  <label>GitHub token (stays in this browser)<input id="token" type="password" autocomplete="off"></label>
+  <div class="row"><button id="connect">Connect</button><button id="forget">Forget token</button></div>
+  <fieldset id="form" disabled>
+    <label>Pick a question<select id="pick"></select></label>
+    <label>Topic<input id="topic"></label>
+    <label>Question<textarea id="question" rows="2"></textarea></label>
+    <label>Answer<textarea id="answer" rows="8"></textarea></label>
+    <label>Add photos (or paste / drag them in)<input id="file" type="file" accept="image/*" multiple></label>
+    <div id="preview"></div>
+    <div class="row">
+      <button id="save" class="main">Save and publish</button>
+      <button id="remove">Delete question</button>
+    </div>
+  </fieldset>
+  <div class="row"><button id="close">Close and reload</button></div>
+</fieldset>
+<p id="status" role="status"></p></dialog>`;
+    const $ = (id) => root.getElementById(id);
+    const dialog = root.querySelector("dialog");
+    const say = (text) => ($("status").textContent = text);
+    let list = [], photos = {}, current = "", loaded = "", dirty = false, armed = false;
+    let drafts = {};
+    try { drafts = JSON.parse(read(DRAFTS)) || {}; } catch (e) {}
+
+    function preview() {
+      const keys = [...$("answer").value.matchAll(/\[photo:(\w+)\]/g)].map((m) => m[1]);
+      $("preview").replaceChildren(...keys.filter((k) => photos[k]).map((k) => {
+        const figure = document.createElement("figure");
+        const img = document.createElement("img");
+        img.src = local[photos[k]] || photos[k];
+        img.alt = "Photo " + k;
+        const del = document.createElement("button");
+        del.textContent = "Delete photo";
+        del.onclick = () => {
+          $("answer").value = $("answer").value.split("[photo:" + k + "]").join("").trim();
+          dirty = true;
+          preview();
+          say("Photo removed. Press Save and publish to delete its file.");
+        };
+        figure.append(img, del);
+        return figure;
+      }));
+    }
+
+    function show(id) {
+      current = id;
+      dirty = armed = false;
+      const saved = list.find((q) => q.id === id);
+      loaded = JSON.stringify(saved || null);
+      const q = (drafts[id] && drafts[id].item) || saved || {};
+      const ids = new Set(list.map((x) => x.id));
+      const extra = Object.values(drafts).map((d) => d.item).filter((x) => x && !ids.has(x.id));
+      $("pick").replaceChildren(new Option("+ New question", ""), ...list.concat(extra).map((x) =>
+        new Option((drafts[x.id] ? "(draft) " : x.answer.trim() ? "✓ " : "○ ") + x.question, x.id)));
+      $("pick").value = id;
+      for (const k of ["topic", "question", "answer"]) $(k).value = q[k] || "";
+      photos = { ...q.photos };
+      $("remove").disabled = !id;
+      preview();
+    }
+
+    async function busy(message, work) {
+      $("all").disabled = true;
+      say(message);
+      try { await work(); }
+      catch (e) { say(e.message); }
+      $("all").disabled = false;
+    }
+
+    async function connect() {
+      token = $("token").value.trim() || token;
+      if (!token) return say("Paste your GitHub token, then press Connect.");
+      await busy("Connecting…", async () => {
+        list = (await latest()).list;
+        write(TOKEN, token);
+        $("token").value = "";
+        $("form").disabled = false;
+        show("");
+        say("Connected.");
+      });
+    }
+
+    // Writes one question (or removes it), then deletes photo files nothing uses.
+    async function publish(id, item) {
+      for (let attempt = 0; ; attempt++) {
+        const remote = await latest();
+        const i = remote.list.findIndex((q) => q.id === id);
+        const before = i < 0 ? null : remote.list[i];
+        if (JSON.stringify(before) !== loaded) {
+          list = remote.list;
+          throw new Error("This question changed on another device. Copy your text, then pick it again.");
+        }
+        if (!item) remote.list.splice(i, 1);
+        else if (i < 0) remote.list.push(item);
+        else remote.list[i] = item;
+        const text = "const questions = " + JSON.stringify(remote.list, null, 2) + ";\n\n\n" + remote.code;
+        try {
+          await gh("contents/questions.js", "PUT", { message: "Update " + id, content: toBase64(text), sha: remote.sha });
+        } catch (e) {
+          if (e.status === 409 && attempt < 2) continue;
+          throw e;
+        }
+        list = remote.list;
+        const used = new Set(list.flatMap((q) => Object.values(q.photos || {})));
+        let failed = 0;
+        for (const path of Object.values((before && before.photos) || {})) {
+          if (!path.startsWith("images/") || used.has(path)) continue;
+          try {
+            const { sha } = await gh("contents/" + path);
+            await gh("contents/" + path, "DELETE", { message: "Delete " + path, sha });
+          } catch (e) { if (e.status !== 404) failed++; }
+        }
+        delete drafts[id];
+        write(DRAFTS, JSON.stringify(drafts));
+        return failed;
+      }
+    }
+    const done = (failed) => say("Published. The live page can take a few minutes to update." +
+      (failed ? " " + failed + " photo file(s) could not be deleted; remove them on GitHub." : ""));
+
+    $("save").onclick = () => busy("Publishing… keep this tab open.", async () => {
+      const question = $("question").value.trim();
+      const topic = $("topic").value.trim();
+      const answer = $("answer").value.trim();
+      if (!question || !topic) return say("Add both a topic and a question.");
+      const id = current || "q-" + Date.now().toString(36);
+      const kept = {};
+      for (const [key, src] of Object.entries(photos)) {
+        if (!answer.includes("[photo:" + key + "]")) continue;
+        if (src.startsWith("data:")) {
+          const path = "images/" + key + ".jpg";
+          if (!local[path]) {
+            await gh("contents/" + path, "PUT", { message: "Add " + path, content: src.split(",")[1] });
+            local[path] = src;
+          }
+          kept[key] = path;
+        } else kept[key] = src;
+      }
+      const item = { id, topic, question, answer };
+      if (Object.keys(kept).length) item.photos = kept;
+      const failed = await publish(id, item);
+      show(id);
+      done(failed);
+    });
+
+    $("remove").onclick = () => {
+      if (!armed) { armed = true; return say("Press Delete question again to remove it and its photos."); }
+      busy("Deleting…", async () => {
+        let failed = 0;
+        if (loaded === "null") { delete drafts[current]; write(DRAFTS, JSON.stringify(drafts)); }
+        else failed = await publish(current, null);
+        show("");
+        done(failed);
+      });
+    };
+
+    async function addPhotos(files) {
+      if ($("form").disabled || $("all").disabled) return;
+      await busy("Preparing photos…", async () => {
+        for (const file of files) {
+          if (!file.type.startsWith("image/")) continue;
+          const bitmap = await createImageBitmap(file);
+          const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(bitmap.width * scale);
+          canvas.height = Math.round(bitmap.height * scale);
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          const key = "p" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+          photos[key] = canvas.toDataURL("image/jpeg", 0.85);
+          const box = $("answer");
+          box.setRangeText("\n[photo:" + key + "]\n", box.selectionStart, box.selectionEnd, "end");
+          dirty = true;
+        }
+        preview();
+        say("Photo added. Press Save and publish to upload it.");
+      });
+    }
+
+    $("open").onclick = () => { dialog.showModal(); if ($("form").disabled && token) connect(); else if (!token) say("Paste your GitHub token, then press Connect."); };
+    $("connect").onclick = connect;
+    $("forget").onclick = () => {
+      token = "";
+      try { localStorage.removeItem(TOKEN); } catch (e) {}
+      $("form").disabled = true;
+      say("Token removed from this browser.");
+    };
+    $("pick").onchange = () => {
+      if (dirty) { dirty = false; $("pick").value = current; return say("Unsaved changes. Pick again to discard them."); }
+      show($("pick").value); say("");
+    };
+    for (const id of ["topic", "question", "answer"]) $(id).addEventListener("input", () => { dirty = true; });
+    $("answer").addEventListener("input", preview);
+    $("file").onchange = async () => { const files = [...$("file").files]; $("file").value = ""; await addPhotos(files); };
+    $("answer").addEventListener("paste", (e) => {
+      const files = [...e.clipboardData.files];
+      if (files.length) { e.preventDefault(); addPhotos(files); }
+    });
+    dialog.addEventListener("dragover", (e) => e.preventDefault());
+    dialog.addEventListener("drop", (e) => { e.preventDefault(); addPhotos([...e.dataTransfer.files]); });
+    dialog.addEventListener("keydown", (e) => e.stopPropagation());
+    $("close").onclick = () => {
+      if (dirty) { dirty = false; return say("Unsaved changes. Press Close again to discard them."); }
+      location.reload();
+    };
+    dialog.addEventListener("cancel", (e) => { e.preventDefault(); if (!$("all").disabled) $("close").click(); });
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();
