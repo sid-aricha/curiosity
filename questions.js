@@ -481,7 +481,12 @@ const questions = [
   function start() {
     showPhotos();
     window.addEventListener("hashchange", showPhotos);
-    if (!new URLSearchParams(location.search).has("edit")) return;
+    const arrow = `select { appearance: none; -webkit-appearance: none; padding-right: 44px; background: #fffef9 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%2320372f' stroke-width='2'%3E%3Cpath d='M1 1l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 16px center; }`;
+    const style = document.createElement("style");
+    style.textContent = arrow + " .add { background: #20372f; border-color: #20372f; color: #fff; font-weight: 600; } #edit { margin-right: 10px; }";
+    document.head.appendChild(style);
+    // Editing buttons show only with ?edit, or in a browser that has connected before.
+    if (!new URLSearchParams(location.search).has("edit") && !token) return;
 
     const host = document.createElement("div");
     document.body.appendChild(host);
@@ -503,8 +508,8 @@ const questions = [
   figure { margin: 10px 0; }
   img { display: block; max-width: 100%; max-height: 220px; margin-bottom: 4px; }
   p { margin: 10px 0 0; min-height: 1.5em; }
+  ${arrow}
 </style>
-<button id="open" class="main">Edit questions</button>
 <dialog><fieldset id="all">
   <label>GitHub token (stays in this browser)<input id="token" type="password" autocomplete="off"></label>
   <div class="row"><button id="connect">Connect</button><button id="forget">Forget token</button></div>
@@ -520,7 +525,7 @@ const questions = [
       <button id="remove">Delete question</button>
     </div>
   </fieldset>
-  <div class="row"><button id="close">Close and reload</button></div>
+  <div class="row"><button id="close">Close</button></div>
 </fieldset>
 <p id="status" role="status"></p></dialog>`;
     const $ = (id) => root.getElementById(id);
@@ -575,7 +580,7 @@ const questions = [
       $("all").disabled = false;
     }
 
-    async function connect() {
+    async function connect(id = "") {
       token = $("token").value.trim() || token;
       if (!token) return say("Paste your GitHub token, then press Connect.");
       await busy("Connecting…", async () => {
@@ -583,7 +588,7 @@ const questions = [
         write(TOKEN, token);
         $("token").value = "";
         $("form").disabled = false;
-        show("");
+        show(id);
         say("Connected.");
       });
     }
@@ -609,6 +614,7 @@ const questions = [
           throw e;
         }
         list = remote.list;
+        changed = true;
         const used = new Set(list.flatMap((q) => Object.values(q.photos || {})));
         let failed = 0;
         for (const path of Object.values((before && before.photos) || {})) {
@@ -687,8 +693,27 @@ const questions = [
       });
     }
 
-    $("open").onclick = () => { dialog.showModal(); if ($("form").disabled && token) connect(); else if (!token) say("Paste your GitHub token, then press Connect."); };
-    $("connect").onclick = connect;
+    let wanted = "", changed = false;
+    function openEditor(id) {
+      wanted = id;
+      dialog.showModal();
+      say("");
+      if (!$("form").disabled) show(id);
+      else if (token) connect(id);
+      else say("Paste your GitHub token, then press Connect.");
+    }
+    function pageButton(id, text, where, onClick) {
+      const button = document.createElement("button");
+      button.id = id;
+      button.type = "button";
+      button.textContent = text;
+      button.onclick = onClick;
+      where(button);
+      return button;
+    }
+    pageButton("add", "+ Add a question", (b) => document.querySelector(".controls").append(b), () => openEditor("")).className = "add";
+    pageButton("edit", "Edit", (b) => document.getElementById("share").before(b), () => openEditor(location.hash.slice(3)));
+    $("connect").onclick = () => connect(wanted);
     $("forget").onclick = () => {
       token = "";
       try { localStorage.removeItem(TOKEN); } catch (e) {}
@@ -711,7 +736,12 @@ const questions = [
     dialog.addEventListener("keydown", (e) => e.stopPropagation());
     $("close").onclick = () => {
       if (dirty) { dirty = false; return say("Unsaved changes. Press Close again to discard them."); }
-      location.reload();
+      dialog.close();
+      if (!changed) return;
+      changed = false;
+      questions.splice(0, questions.length, ...list);
+      if (location.hash.startsWith("#q/") && !questions.some((q) => "#q/" + q.id === location.hash)) location.hash = "";
+      else { route(); showPhotos(); }
     };
     dialog.addEventListener("cancel", (e) => { e.preventDefault(); if (!$("all").disabled) $("close").click(); });
   }
